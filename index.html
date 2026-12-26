@@ -1,0 +1,310 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>REX AI</title>
+
+<style>
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: #080b12;
+  color: white;
+  font-family: Arial, sans-serif;
+  min-height: 100vh;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 20px;
+}
+
+.app {
+  width: 100%;
+  max-width: 500px;
+  text-align: center;
+}
+
+h1 {
+  font-size: 48px;
+  letter-spacing: 12px;
+  margin-bottom: 5px;
+}
+
+.subtitle {
+  color: #8291a8;
+  font-size: 12px;
+  letter-spacing: 4px;
+}
+
+.orb {
+  width: 145px;
+  height: 145px;
+  border-radius: 50%;
+  margin: 35px auto;
+  background: radial-gradient(circle, #193e65, #07111e 70%);
+  border: 2px solid #3979a9;
+  box-shadow: 0 0 35px #174c78;
+}
+
+.status {
+  color: #75baff;
+  margin: 20px 0;
+  font-size: 14px;
+}
+
+button, input {
+  border: 1px solid #263b52;
+  background: #101a29;
+  color: white;
+  border-radius: 10px;
+  padding: 14px;
+  font-size: 15px;
+}
+
+button {
+  cursor: pointer;
+  margin: 5px;
+}
+
+button:disabled {
+  opacity: 0.4;
+}
+
+.primary {
+  background: #174d78;
+  border-color: #398ac1;
+}
+
+.chat {
+  height: 220px;
+  overflow-y: auto;
+  text-align: left;
+  padding: 12px;
+  margin: 20px 0;
+  border: 1px solid #1b2b3e;
+  border-radius: 12px;
+  background: #0c121d;
+}
+
+.message {
+  margin: 12px 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.user { color: #8bc9ff; }
+.rex { color: #ffffff; }
+
+.controls {
+  display: flex;
+  gap: 7px;
+}
+
+.controls input {
+  flex: 1;
+  min-width: 0;
+}
+
+#progress {
+  color: #8291a8;
+  font-size: 12px;
+  margin: 12px;
+}
+</style>
+</head>
+
+<body>
+<div class="app">
+
+<h1>REX</h1>
+<div class="subtitle">PERSONAL AI ASSISTANT</div>
+
+<div class="orb"></div>
+
+<div class="status" id="status">SYSTEM OFFLINE</div>
+<div id="progress">Load your AI brain to begin.</div>
+
+<button class="primary" id="load">LOAD AI BRAIN</button>
+
+<div class="chat" id="chat">
+  <div class="message rex">
+    REX: Awaiting activation.
+  </div>
+</div>
+
+<div class="controls">
+  <input id="question" placeholder="Talk to REX..." />
+  <button id="send">SEND</button>
+</div>
+
+<div>
+  <button class="primary" id="mic">ACTIVATE MICROPHONE</button>
+  <button id="stop">STOP VOICE</button>
+</div>
+
+</div>
+
+<script type="module">
+import { CreateMLCEngine }
+from "https://esm.run/@mlc-ai/web-llm";
+
+const MODEL = "Qwen2.5-0.5B-Instruct-q4f16_1-MLC";
+
+let engine = null;
+let busy = false;
+
+const status = document.getElementById("status");
+const progress = document.getElementById("progress");
+const chat = document.getElementById("chat");
+const question = document.getElementById("question");
+
+const history = [{
+  role: "system",
+  content: `You are REX, a personal AI assistant.
+Your personality is intelligent, calm, confident and helpful.
+You speak naturally and clearly.
+You are concise unless asked for detail.
+Your name is REX.`
+}];
+
+function addMessage(name, message, type) {
+  const div = document.createElement("div");
+  div.className = "message " + type;
+  div.textContent = name + ": " + message;
+  chat.appendChild(div);
+  chat.scrollTop = chat.scrollHeight;
+}
+
+document.getElementById("load").onclick = async () => {
+  if (engine) return;
+
+  try {
+    if (!navigator.gpu) {
+      throw new Error("WebGPU is not available in this browser.");
+    }
+
+    status.textContent = "INITIALIZING...";
+    document.getElementById("load").disabled = true;
+
+    engine = await CreateMLCEngine(MODEL, {
+      initProgressCallback: (info) => {
+        progress.textContent =
+          info.text || "Downloading AI model...";
+      }
+    });
+
+    status.textContent = "REX ONLINE";
+    progress.textContent = "AI brain ready.";
+
+    addMessage("REX", "Systems online. How can I help?", "rex");
+  } catch (error) {
+    status.textContent = "INITIALIZATION FAILED";
+    progress.textContent = error.message;
+    document.getElementById("load").disabled = false;
+    engine = null;
+  }
+};
+
+async function askRex(text) {
+  if (!engine || busy || !text.trim()) return;
+
+  busy = true;
+  addMessage("YOU", text, "user");
+
+  history.push({ role: "user", content: text });
+
+  status.textContent = "THINKING...";
+
+  try {
+    const result = await engine.chat.completions.create({
+      messages: history,
+      temperature: 0.7,
+      max_tokens: 180
+    });
+
+    const answer = result.choices[0].message.content;
+
+    history.push({ role: "assistant", content: answer });
+
+    addMessage("REX", answer, "rex");
+
+    const speech = new SpeechSynthesisUtterance(answer);
+    speech.rate = 0.95;
+    speech.pitch = 0.9;
+
+    speechSynthesis.speak(speech);
+
+    status.textContent = "REX ONLINE";
+  } catch (error) {
+    addMessage("REX", "I encountered an error.", "rex");
+    status.textContent = "ERROR";
+  }
+
+  busy = false;
+}
+
+document.getElementById("send").onclick = () => {
+  const text = question.value.trim();
+  if (!text) return;
+  question.value = "";
+  askRex(text);
+};
+
+question.addEventListener("keydown", event => {
+  if (event.key === "Enter") {
+    document.getElementById("send").click();
+  }
+});
+
+const Recognition =
+  window.SpeechRecognition ||
+  window.webkitSpeechRecognition;
+
+if (Recognition) {
+  const recognition = new Recognition();
+  recognition.lang = "en-US";
+  recognition.interimResults = false;
+  recognition.continuous = false;
+
+  document.getElementById("mic").onclick = () => {
+    if (!engine) {
+      status.textContent = "LOAD AI BRAIN FIRST";
+      return;
+    }
+
+    try {
+      status.textContent = "LISTENING...";
+      recognition.start();
+    } catch (error) {
+      status.textContent = "MICROPHONE BUSY";
+    }
+  };
+
+  recognition.onresult = event => {
+    const spoken = event.results[0][0].transcript;
+    askRex(spoken);
+  };
+
+  recognition.onerror = event => {
+    status.textContent = "MIC ERROR: " + event.error;
+  };
+
+  recognition.onend = () => {
+    if (!busy) status.textContent = "REX ONLINE";
+  };
+
+} else {
+  document.getElementById("mic").disabled = true;
+  status.textContent = "VOICE INPUT NOT SUPPORTED";
+}
+
+document.getElementById("stop").onclick = () => {
+  speechSynthesis.cancel();
+};
+</script>
+
+</body>
+</html>
